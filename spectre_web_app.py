@@ -22,7 +22,99 @@ from simulations.rim_projection import RIMProjectionInputs, project_rim_as_dicts
 # Personnel simulation helper import
 from simulations.personnel_simulation import workcenters_to_template_df, template_df_to_workcenters
 
+from pathlib import Path
 
+# ---------------- MMH/FHR TEMPLATE + PARSE HELPERS ----------------
+
+_MONTH_NAME_TO_NUM = {
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+}
+
+def _template_path(*parts: str) -> Path:
+    """
+    Resolve templates/ path relative to spectre_web_app.py.
+    """
+    return Path(__file__).resolve().parent.joinpath("templates", *parts)
+
+def load_mmh_fhr_template_df() -> "pd.DataFrame":
+    """
+    Loads templates/mmh_fhr_template.csv into a DataFrame.
+    """
+    p = _template_path("mmh_fhr_template.csv")
+    if not p.exists():
+        raise FileNotFoundError(f"Missing template file: {p}")
+    return pd.read_csv(p)
+
+def _normalize_month_to_num(val) -> int | None:
+    """
+    Accepts month as:
+      - int (1..12)
+      - 'October', 'Oct', '10', etc.
+    Returns month number 1..12 or None.
+    """
+    if val is None:
+        return None
+
+    # numeric
+    if isinstance(val, (int, float)) and not pd.isna(val):
+        m = int(val)
+        return m if 1 <= m <= 12 else None
+
+    s = str(val).strip()
+    if not s:
+        return None
+
+    # numeric string
+    if s.isdigit():
+        m = int(s)
+        return m if 1 <= m <= 12 else None
+
+    key = s.lower()
+    return _MONTH_NAME_TO_NUM.get(key)
+
+def parse_mmh_fhr_upload(df: "pd.DataFrame") -> dict[int, float]:
+    """
+    Expected columns:
+      - Month
+      - MMH/FHR   (factor)
+    Returns: {month_num: factor_float}
+    """
+    if df is None or df.empty:
+        return {}
+
+    df = df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+
+    required = {"Month", "MMH/FHR"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"MMH/FHR template missing columns: {', '.join(sorted(missing))}")
+
+    # Normalize months
+    df["MonthNum"] = df["Month"].apply(_normalize_month_to_num)
+
+    # Factor numeric
+    df["MMH/FHR"] = pd.to_numeric(df["MMH/FHR"], errors="coerce").fillna(0.0)
+
+    # Drop invalid months
+    df = df[df["MonthNum"].notna()].copy()
+    df["MonthNum"] = df["MonthNum"].astype(int)
+
+    # If duplicates, keep last (user override)
+    df = df.drop_duplicates(subset=["MonthNum"], keep="last")
+
+    return {int(r["MonthNum"]): float(r["MMH/FHR"]) for _, r in df.iterrows()}
 
 # ---------- Turn Factor Helpers ----------
 
@@ -437,6 +529,7 @@ elif sim_choice == "Personnel Simulation":
 
     # — Sidebar Basic Params —
     TAI    = st.sidebar.number_input("TAI (# Aircraft)", value=12, step=1)
+    ASD = st.sidebar.number_input("Avg Sortie Duration (hrs)", value=3.5, min_value=0.1, step=0.1, help="Average Sortie Duration (hrs)")
     shifts = st.sidebar.number_input("Shifts", min_value=1, max_value=10, value=1, step=1)
     lps    = st.sidebar.number_input("Labor Hrs/Sortie", value=10.0)
     TrialsP = 500
@@ -512,12 +605,99 @@ elif sim_choice == "Personnel Simulation":
             "deploy": float(edited_drain.loc[i, "Deploy %"]) / 100.0,
             "oom": float(edited_drain.loc[i, "Out-of-Hide %"]) / 100.0,
         }
-        
-    # --- New Calculations for the Results Table ---
-    # Inside your simulation loop (or when processing results), calculate:
-    # assigned_total = sum(all_asgn)
-    # auth_total = sum(all_auth)
-    # manning_v_auth = (assigned_total / auth_total) if auth_total > 0 else 0
+
+    # ---------- MMH/FHR INPUTS (Phase 1B) ----------
+    st.subheader("🔧 MMH/FHR (Maintenance Man-Hours per Flying Hour)")
+    st.caption("Optional. Upload a month-by-month MMH/FHR factor (FY view: Oct → Sep).")
+
+    # FY month order (labels shown to user)
+    fy_month_order = ["October","November","December","January","February","March","April","May","June","July","August","September"]
+
+    # Template dataframe (Month, MMH/FHR)
+    mmh_template_df = pd.DataFrame({
+        "Month": fy_month_order,
+        "MMH/FHR": [0.0] * 12
+    })
+
+    st.download_button(
+        "⬇️ Download MMH/FHR Template (CSV)",
+        data=mmh_template_df.to_csv(index=False).encode("utf-8"),
+        file_name="spectre_mmh_fhr_template.csv",
+        mime="text/csv",
+        key="dl_mmhfhr_template_personnel",
+    )
+
+    uploaded_mmh = st.file_uploader(
+        "📤 Upload MMH/FHR Template (CSV or XLSX)",
+        type=["csv", "xlsx"],
+        accept_multiple_files=False,
+        key="upl_mmhfhr_template_personnel",
+    )
+
+    # Default: empty map (means “don’t apply MMH/FHR adjustment yet”)
+    mmh_fhr_map = {}
+
+    def _month_name_to_int(x: str) -> int:
+        """Coerce month name/abbr/number to int 1..12. Returns 0 if invalid."""
+        if x is None:
+            return 0
+        s = str(x).strip()
+        if not s:
+            return 0
+
+        # numeric month?
+        try:
+            n = int(float(s))
+            if 1 <= n <= 12:
+                return n
+        except Exception:
+            pass
+
+        s_low = s.lower()
+        # full match / startswith match vs calendar month names
+        for m in range(1, 13):
+            if s_low == calendar.month_name[m].lower() or s_low == calendar.month_abbr[m].lower():
+                return m
+            if calendar.month_name[m].lower().startswith(s_low) or calendar.month_abbr[m].lower().startswith(s_low):
+                return m
+        return 0
+
+    mmh_fhr_map = st.session_state.get("personnel_mmh_fhr_map", {})
+    if uploaded_mmh is not None:
+        try:
+            if uploaded_mmh.name.lower().endswith(".csv"):
+                df_mmh = pd.read_csv(uploaded_mmh)
+            else:
+                df_mmh = pd.read_excel(uploaded_mmh)
+
+            # normalize column names
+            df_mmh.columns = [str(c).strip() for c in df_mmh.columns]
+
+            required = {"Month", "MMH/FHR"}
+            missing = required - set(df_mmh.columns)
+            if missing:
+                st.error(f"MMH/FHR template missing column(s): {', '.join(sorted(missing))}")
+            else:
+                # clean
+                df_mmh = df_mmh.copy()
+                df_mmh["Month"] = df_mmh["Month"].astype(str).str.strip()
+                df_mmh["MMH/FHR"] = pd.to_numeric(df_mmh["MMH/FHR"], errors="coerce").fillna(0.0)
+
+                # build map: month_int -> factor
+                tmp = {}
+                for _, r in df_mmh.iterrows():
+                    m_int = _month_name_to_int(r["Month"])
+                    if m_int:
+                        tmp[m_int] = float(r["MMH/FHR"])
+
+                mmh_fhr_map = tmp
+
+                st.session_state["personnel_mmh_fhr_map"] = mmh_fhr_map
+                st.success(f"Loaded MMH/FHR for {len(mmh_fhr_map)} month(s).")
+                st.dataframe(df_mmh, use_container_width=True)
+
+        except Exception as e:
+            st.error(f"Could not read MMH/FHR upload: {e}")
 
     # — Absence & UTE Rates —
     st.subheader("Absence & Skill Factors")
@@ -644,36 +824,49 @@ elif sim_choice == "Personnel Simulation":
     
     # — Run Simulation —
     if st.button("Run Personnel Simulation"):
-        # 1. Capture Authorized counts from your wc_list (the data you just entered/uploaded)
-        # This solves the "left out" logic for assigned_total and auth_total
-        auth_workcenters = {
-            wc["shop"]: wc["auth"] 
-            for wc in wc_list 
-            if wc["shop"] and sum(wc["auth"].values()) > 0
-        }
 
-        # 2. Bundle the UTE rates (Ensures they are defined for the backend)
+        # 1) Bundle UTE rates
         ute_dict = {"3": ute3, "5": ute5, "7": ute7}
 
-        # 2. Build the final parameter package
+        # 2) Pull MMH/FHR month map (persisted from upload)
+        mmh_fhr_map = st.session_state.get("personnel_mmh_fhr_map", {}) or {}
+
+        # 3) Build month -> labor_hours_per_sortie override: LPS = (MMH/FHR) * ASD
+        month_lps_map = {}
+        for m in sim_months_list:
+            mmh = float(mmh_fhr_map.get(m, 0.0))
+            if mmh > 0:
+                month_lps_map[m] = mmh * float(ASD)
+
+        if month_lps_map:
+            st.caption("Derived LPS by month (MMH/FHR × ASD):")
+            st.write({calendar.month_abbr[m]: round(v, 2) for m, v in month_lps_map.items()})
+
+        # (Optional but handy for debugging)
+        st.session_state["personnel_month_lps_map"] = month_lps_map
+
+        # 4) Final parameter package
         params = {
             "TAI": TAI,
             "months": sim_months_list,
             "om_days": om_days,
             "month_goals": month_goals,
+
             "ute_rates": ute_dict,
-            "labor_hours_per_sortie": lps,
+            "labor_hours_per_sortie": float(lps),                 # global fallback
+            "month_labor_hours_per_sortie": month_lps_map,        # month overrides (optional)
+            "month_mmh_fhr": mmh_fhr_map,                         # optional: reporting
+
             "workcenters": workcenters,
             "auth_workcenters": auth_workcenters,
             "monthly_drain": monthly_drain_map,
-        
-            # ✅ Global fallback rates (satisfies validation + covers months not in monthly_drain)
+
+            # ✅ Global fallback rates
             "leave_rate": float(leave_rate_input),
             "tdy_rate": float(tdy_rate_input),
             "deploy_rate": float(deploy_rate_input),
         }
 
-        # 3. Execute the refactored simulation
         per_results = run_personnel_simulation(params, trials=TrialsP)
         
         # 4. Process the results for the frontend
@@ -685,11 +878,12 @@ elif sim_choice == "Personnel Simulation":
         months_fy = [m for m in fy_order if m in df_per.index]
         df_per_fy = df_per.loc[months_fy].copy()
         
-        # Save to session state
+        # Save to session state (store FY-ordered df for visuals)
         st.session_state["personnel_results"] = per_results
-        st.session_state["personnel_df"] = pd.DataFrame(per_results[0]).set_index("month")
+        st.session_state["personnel_df"] = df_per_fy
         st.session_state["personnel_month_goals"] = month_goals
         st.session_state["personnel_sim_months"] = sim_months_list
+        st.session_state["personnel_mmh_fhr_map_used"] = st.session_state.get("personnel_mmh_fhr_map", {})
         
         st.success("✅ Results updated with Manning Health metrics!")
 

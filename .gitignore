@@ -7,6 +7,8 @@ __pycache__/
 env/
 venv/
 .venv/
+.env
+.env.*
 
 # Jupyter checkpoints
 .ipynb_checkpoints/
@@ -30,6 +32,12 @@ Thumbs.db
 *.h5
 *.db
 *.sqlite3
+
+# Allow official app templates
+!templates/
+!templates/**/*.csv
+!templates/**/*.xlsx
+!templates/**/*.xls
 
 # Logs and coverage
 *.log
