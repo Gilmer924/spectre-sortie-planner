@@ -2554,91 +2554,251 @@ elif sim_choice == "RIM / North Star Analysis (beta)":
 
 # ─── SPECTRE Introduction ───────────────────────────────────
 elif sim_choice == "SPECTRE Flight Manual":
-    st.header("📘 SPECTRE — How-To Guide")
+    st.header("📘 SPECTRE Flight Manual")
 
     st.markdown("""
-    **SPECTRE** helps you translate **fleet structure + maintenance reality + crew demand**
-    into **what you can actually schedule** (Weekly) and **what you must have to meet requirements** (RIM / North Star).
+    ## **SPECTRE**
+    **Sortie Projection Execution Capacity and Throughput for Reliability and Evaluation**
+
+    **SPECTRE** is a decision-support tool built to help translate **fleet structure, maintenance reality, personnel capacity, and crew demand**
+    into a clear understanding of **what can actually be scheduled, executed, and sustained**.
+
+    It is designed to bridge the gap between:
+    - **requirements** (what the unit must produce),
+    - **capacity** (what the fleet and maintainers can support),
+    - and **risk** (what is likely to break, slip, or fail under real-world conditions).
     """)
 
-    with st.expander("3) Key definitions ", expanded=False):
+    st.subheader("🧭 How SPECTRE Thinks")
+
+    fig_flow = go.Figure()
+
+    def add_box(x, y, text, fill):
+        fig_flow.add_annotation(
+            x=x,
+            y=y,
+            text=text,
+            showarrow=False,
+            align="center",
+            bordercolor="black",
+            borderwidth=1.5,
+            borderpad=6,
+            bgcolor=fill,
+            font=dict(size=13, color="black"),
+            width=190,
+            height=72,
+        )
+
+    # Input layer
+    add_box(0.12, 0.82, "Fleet Structure<br>TAI / PAI / Depot / UPNR / NMC", "#dbeafe")
+    add_box(0.12, 0.57, "Maintenance Reality<br>Break / Fix / Attrition / MMH/FHR", "#fde68a")
+    add_box(0.12, 0.32, "Personnel Capacity<br>Auth / Asgn / Wrench-Turners / UTE", "#dcfce7")
+    add_box(0.12, 0.07, "Crew / Demand Signal<br>SPCM / TF / OM Days / Requirements", "#f3e8ff")
+
+    # Engine layer
+    add_box(0.50, 0.82, "Annual Models", "#e5e7eb")
+    add_box(0.50, 0.57, "Weekly Simulation", "#e5e7eb")
+    add_box(0.50, 0.32, "Personnel Simulation", "#e5e7eb")
+    add_box(0.50, 0.07, "RIM / North Star", "#e5e7eb")
+
+    # Output layer
+    add_box(0.88, 0.68, "Capacity<br>What can be supported?", "#d1fae5")
+    add_box(0.88, 0.40, "Risk & Bottlenecks<br>What is limiting execution?", "#fee2e2")
+    add_box(0.88, 0.12, "Requirement Reality<br>What must exist to meet demand?", "#e0e7ff")
+
+    # Arrows
+    arrow_specs = [
+        (0.22, 0.82, 0.42, 0.82),
+        (0.22, 0.57, 0.42, 0.57),
+        (0.22, 0.32, 0.42, 0.32),
+        (0.22, 0.07, 0.42, 0.07),
+
+        (0.58, 0.82, 0.80, 0.68),
+        (0.58, 0.57, 0.80, 0.40),
+        (0.58, 0.32, 0.80, 0.40),
+        (0.58, 0.07, 0.80, 0.12),
+    ]
+
+    for x0, y0, x1, y1 in arrow_specs:
+        fig_flow.add_annotation(
+            x=x1, y=y1, ax=x0, ay=y0,
+            xref="x", yref="y", axref="x", ayref="y",
+            showarrow=True,
+            arrowhead=2,
+            arrowsize=1,
+            arrowwidth=1.8,
+            arrowcolor="black"
+        )
+
+    fig_flow.update_xaxes(visible=False, range=[0, 1])
+    fig_flow.update_yaxes(visible=False, range=[-0.02, 0.94])
+
+    fig_flow.update_layout(
+        height=520,
+        margin=dict(l=20, r=20, t=20, b=20),
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+    )
+
+    st.plotly_chart(fig_flow, use_container_width=True, key="spectre_flight_manual_workflow")
+    
+    with st.expander("1) Mission and Vision", expanded=True):
         st.markdown("""
-        - **TAI**: Total Aircraft Inventory. Total Tails Assigned
-        - **PAI**: Primary Assigned Inventory. Tails resourced for crews/flying hours (your “programmed” fleet)
-        - **BAI**: Tails that preserve the program when Depot/UPNR hits (TAI − PAI)
-        - **Depot/UPNR**: non-possessed / not available to schedule
-        - **EP**: effective possessed after NMC bins (what’s truly available)
-        - **NMC Flyable**: coded NMC but can still be scheduled (headroom, not EP)
-        - **Turn Factor (TF)**: sorties per jet per fly day (how hard you’re turning)
-        - **Attrition**: sorties that won’t happen (weather/abort/cancel), driving extra scheduled lines
+        ### **Mission**
+        To provide commanders, planners, and analysts a practical modeling environment that converts
+        aircraft availability, maintenance burden, manpower capacity, and operational demand into
+        defensible sortie generation insight.
+
+        ### **Vision**
+        To become a trusted readiness and planning framework that helps units move beyond static metrics
+        and toward dynamic, evidence-based decision-making—linking structure, performance, maintenance,
+        and manpower into one operational picture.
+
+        ### **What SPECTRE is meant to answer**
+        - What can we **realistically execute** this week or month?
+        - What is limiting us: **structure, maintenance, manpower, or crews**?
+        - How much risk exists in the current plan?
+        - What would have to change to meet the requirement?
         """)
 
-    with st.expander(" MC vs AA (How SPECTRE Uses Them)", expanded=False):
+    with st.expander("2) What each mode does", expanded=False):
         st.markdown("""
-    ### Definitions
-    - **MC Rate** = **MC Hours / Possessed Hours**  
-      *What I did with the equipment I possessed.*  
-      This reflects **maintenance performance** on aircraft that were physically present.
-    
-    - **AA Rate** = **MC Hours / TAI Hours**  
-      *What I did with the equipment I own (assigned).*  
-      This reflects **structural availability** (sensitive to Depot/UPNR, deployments, off-station time).
-    
-    ### Annual First Look Modeling Rule
-    SPECTRE separates **Structure** from **Performance**:
-    
-    1) **Structure (Planning bins remove tails at home):**  
-       TAI_home = TAI − Degraders − Depot/UPNR − Deployments − TDY − Scheduled Mx − Unscheduled Mx reserve
-    
-    2) **Performance (MC applies to what remains at home):**  
-       Flyable_home ≈ TAI_home × MC_rate
-    
-    ### Why AA is still shown
-    AA is reported for **context and validation**:
-    - If simulated availability is far below historical AA, you likely over-binned structure.
-    - If MC is healthy but AA is poor, the limiting factor is usually **possession/structure**, not maintenance performance.
-    """)
+        ### **Weekly Simulation**
+        Models near-term execution reality.
+        - Simulates week-by-week flying execution using break/fix, attrition, and schedule assumptions
+        - Helps answer: **Can we execute this plan?**
+        - Outputs availability distributions, schedule risk, and confidence bands
 
-    with st.expander("1) What each mode does", expanded=False):
-        st.markdown("""
-        **Weekly Simulation**
-        - Simulates week-by-week flying execution using break/fix/attrition assumptions.
-        - Outputs distributions (risk), availability bands, and “can we execute this schedule?”
+        ### **Historical Annual / Annual Capacity Views**
+        Models fleet behavior over time.
+        - Helps characterize aircraft capacity across a longer planning horizon
+        - Supports expected outcomes, trends, and degradation effects across the year
 
-        **RIM / North Star Analysis (beta)**
-        - Converts crew demand and FHP targets into aircraft required.
-        - Applies structure: Depot/UPNR, NMC bins, deployed, non-crew reservations (spares/trainers/alert/etc.).
-        - Produces margins and turn-pattern recommendations.
+        ### **Personnel Simulation**
+        Models maintenance labor capacity.
+        - Converts authorized/assigned manpower, monthly drains, UTE, and labor requirements
+          into manpower-driven sortie support
+        - Helps answer: **Do I have enough maintainers to support the flying requirement?**
+        - Can optionally use **MMH/FHR** to vary labor burden by month
+
+        ### **RIM / North Star Analysis**
+        Models requirement reality.
+        - Converts crew demand and FHP targets into aircraft required
+        - Applies fleet structure, reservations, NMC bins, and crew demand logic
+        - Helps answer: **How many aircraft do I need to meet the requirement?**
         """)
 
-    with st.expander("2) 90-second workflow", expanded=False):
+    with st.expander("3) 90-second workflow", expanded=False):
         st.markdown("""
-        **Step A — Weekly (execution reality)**
-        1. Enter TAI + Overhead (or your normal EP drivers)
-        2. Set break rate + fix rates + ground abort + weather + sortie attrition
-        3. Build the week’s turn patterns (e.g., 10x8 M–Th, 8x0 Fri)
-        4. Run → review availability and risk
+        ### **Step A — Define the problem**
+        Decide whether the question is primarily about:
+        - **execution risk** (Weekly),
+        - **fleet capacity over time** (Annual),
+        - **manpower supportability** (Personnel),
+        - or **aircraft required to meet demand** (RIM / North Star)
 
-        **Step B — RIM / North Star (requirement reality)**
-        1. Enter structure: TAI / PAI / Depot / UPNR
-        2. Enter operational requirements: spares, trainers, fleet mgmt, contingency, alert
-        3. Enter NMC bins and NMC-flyable headroom
-        4. Enter crews + SPCM, confirm Turn Factor (TF), set attrition
-        5. Read margins + pattern recommendations + reverse FHP math
+        ### **Step B — Build the inputs**
+        Depending on the module, define:
+        - fleet structure
+        - degradation / break-fix assumptions
+        - monthly goals
+        - manpower / workcenter strength
+        - crew demand / FHP requirements
+        - attrition and turn assumptions
+
+        ### **Step C — Run and interpret**
+        Read:
+        - what the model says is **possible**
+        - what is **driving the limit**
+        - how much **margin or risk** exists
+        - and what variables must move to change the outcome
         """)
 
-    with st.expander("4) Interpreting the output", expanded=False):
+    with st.expander("4) Key definitions", expanded=False):
         st.markdown("""
-        - **Crew requirement (executed)**: the sorties that must happen to satisfy crews/FHP
-        - **Scheduled lines (after attrition)**: what you must schedule to achieve that executed requirement
-        - **Margins**: how much aircraft capacity you have left (or how far short you are)
-        - **Recommendations**: what TF / commit rate / pattern shape is implied to close the gap
+        - **TAI**: Total Aircraft Inventory. Total tails assigned to the unit.
+        - **PAI**: Primary Assigned Inventory. Tails resourced to support the crew and flying hour program.
+        - **BAI**: Backup Aircraft Inventory. Tails that preserve the program when Depot/UPNR reduces possession.
+        - **Depot / UPNR**: Aircraft not possessed and not available to schedule.
+        - **EP**: Effective Possessed. Aircraft remaining after structural degraders and major bins.
+        - **NMC Flyable**: Aircraft coded NMC but still capable of limited scheduling use; considered headroom, not true EP.
+        - **Turn Factor (TF)**: Sorties per jet per fly day.
+        - **Attrition**: Sorties lost due to weather, aborts, cancels, or other execution losses.
+        - **MMH/FHR**: Maintenance Man-Hours per Flying Hour; used to estimate labor burden.
+        - **LPS**: Labor Hours per Sortie; maintenance labor required to support one sortie.
+        - **UTE**: Utilization of effective maintenance labor per day by skill level.
+        - **Manning Health**: Assigned manpower relative to authorized manpower.
+        - **Wrench Turners**: Effective maintainers available for production after absences and out-of-hide losses.
+        """)
+
+    with st.expander("5) MC vs AA (How SPECTRE Uses Them)", expanded=False):
+        st.markdown("""
+        ### **Definitions**
+        - **MC Rate** = **MC Hours / Possessed Hours**  
+          *What I did with the equipment I physically possessed.*  
+          This reflects **maintenance performance** on aircraft that were actually present.
+
+        - **AA Rate** = **MC Hours / TAI Hours**  
+          *What I did with the equipment assigned to me.*  
+          This reflects **structural availability** and is sensitive to Depot/UPNR, deployments, and off-station effects.
+
+        ### **Annual First-Look Modeling Rule**
+        SPECTRE separates **Structure** from **Performance**:
+
+        **1) Structure removes tails at home**
+        - TAI_home = TAI − Degraders − Depot/UPNR − Deployments − TDY − Scheduled Mx − Unscheduled Mx reserve
+
+        **2) Performance applies to what remains**
+        - Flyable_home ≈ TAI_home × MC_rate
+
+        ### **Why AA is still shown**
+        AA remains useful for context and validation:
+        - If modeled availability is far below historical AA, structure may be over-binned
+        - If MC is healthy but AA is poor, the main problem is likely **possession / structure**, not maintenance execution
+        """)
+
+    with st.expander("6) Interpreting the output", expanded=False):
+        st.markdown("""
+        - **Executed requirement**: What must actually occur to satisfy the mission or crew demand
+        - **Scheduled requirement**: What must be scheduled to achieve the executed requirement after attrition
+        - **Capacity**: What the fleet or manpower can realistically support
+        - **Margin**: The distance between required and achievable output
+        - **Risk**: The probability that the plan fails due to break/fix, attrition, or insufficient capacity
+        - **Limiting factor**: The variable or shop most responsible for the constraint
+        """)
+
+    with st.expander("7) Personnel Simulation — how to use it", expanded=False):
+        st.markdown("""
+        The Personnel Simulation estimates how much sortie support your maintainers can provide.
+
+        ### **Core Inputs**
+        - **TAI** for people-per-aircraft context
+        - **Labor Hrs/Sortie** as the baseline labor burden
+        - **ASD** (Average Sortie Duration) when using MMH/FHR-derived labor burden
+        - **Monthly drains** for Leave, TDY, Deploy, and Out-of-Hide workload
+        - **Workcenters** with Authorized and Assigned manpower by skill level
+        - **UTE rates** for 3-, 5-, and 7-level maintainers
+
+        ### **Optional MMH/FHR Input**
+        Users may upload an **MMH/FHR template by month**.
+        When provided, SPECTRE converts that factor into a month-specific labor burden:
+
+        **Labor Hrs/Sortie (month) = MMH/FHR × ASD**
+
+        If no MMH/FHR is provided for a month, SPECTRE falls back to the global **Labor Hrs/Sortie** value.
+
+        ### **Personnel Outputs**
+        - Manning Health
+        - Mission-Ready Rate
+        - Wrench-Turner availability
+        - Supported sorties by month
+        - Shop bottlenecks
+        - Utilization heatmap
         """)
 
     with st.expander("📐 Formulas (North Star / RIM)", expanded=False):
-    
         show_example = st.toggle("Show example (numbers applied)", value=False, key="ns_formula_example")
-    
+
         st.markdown("""
         ### Definitions (inputs)
         - **PAI** = Primary Aircraft Inventory (tails resourced for crews/FHP)
@@ -2648,218 +2808,180 @@ elif sim_choice == "SPECTRE Flight Manual":
         - **TF** = Turn Factor (sorties per jet per fly day)
         - **α** = Attrition rate (0–1). Example: 20% → α = 0.20
         - **Extra crews** = additional crew pools (CMR/BMC Wingmen/FL, etc.)
-    
+
         **Training (NS Trg) additions**
         - **Student crews** = number of student crews in training
         - **SPCM_student** = sorties per student crew per month
         - **Refly** = fraction of student sorties that must be repeated (0–1)
         - **IP sorties** = instructor pilot sorties required per month (monthly total)
-    
+
         ---
-    
+
         ## 1) Crew-only North Star (base crews via crew ratio)
-    
+
         **Step 1 — Base crews**
         - **Crews_base = ceil(CR × PAI)**
-    
+
         **Step 2 — Monthly executed sorties requirement**
         - **S_exec_month = Crews_base × SPCM**
-    
-        **Step 3 — Daily executed requirement (what must actually happen)**
+
+        **Step 3 — Daily executed requirement**
         - **S_exec_day = ceil(S_exec_month ÷ OM)**
-    
-        **Step 4 — Daily scheduled lines required (undo attrition)**
+
+        **Step 4 — Daily scheduled lines required**
         - **S_sched_day = ceil(S_exec_day ÷ (1 − α))**
-    
-        **Step 5 — Aircraft required for the schedule**
+
+        **Step 5 — Aircraft required**
         - **A_req = ceil(S_sched_day ÷ TF)**
-    
-        > Where TF, Attrition, and O&M sit:
-        > - **OM** divides monthly sorties into daily sorties
-        > - **α** increases scheduled lines above executed requirement
-        > - **TF** converts scheduled lines into aircraft required
-    
+
         ---
-    
-        ## 2) Crew + Overhead (base crew ratio + extra pools)
-    
+
+        ## 2) Crew + Overhead
+
         **Step 1 — Extra crews monthly sorties**
         For each overhead pool *i*:
         - **S_i = ceil(Crews_i × SPCM_i)**
-    
+
         Then:
         - **S_extra_month = Σ S_i**
-    
+
         **Step 2 — Total executed monthly sorties**
         - **S_exec_month = (Crews_base × SPCM) + S_extra_month**
-    
-        Then same as above:
-        - **S_exec_day = ceil(S_exec_month ÷ OM)**
-        - **S_sched_day = ceil(S_exec_day ÷ (1 − α))**
-        - **A_req = ceil(S_sched_day ÷ TF)**
-    
-        ---
-    
-        ## 3) Overhead-only mode (ignore crew ratio, use overhead pools only)
-    
-        **Executed monthly sorties**
-        - **S_exec_month = Σ ceil(Crews_i × SPCM_i)**
-    
+
         Then:
         - **S_exec_day = ceil(S_exec_month ÷ OM)**
         - **S_sched_day = ceil(S_exec_day ÷ (1 − α))**
         - **A_req = ceil(S_sched_day ÷ TF)**
-    
+
         ---
-    
-        ## 4) NS Trg (Training Flight) — student production + IP sorties + refly
-    
-        **Step 1 — Student effective requirement (monthly)**
-        - **S_student_effective = Student_crews × SPCM_student**
-    
-        **Step 2 — Refly inflates workload (monthly)**
-        - **S_student_gross = S_student_effective ÷ (1 − Refly)**
-    
-        **Step 3 — Add instructor workload**
-        - **S_exec_month = S_student_gross + IP_sorties_month**
-    
-        Then same daily/attrition/TF pipeline:
+
+        ## 3) Overhead-only mode
+        - **S_exec_month = Σ ceil(Crews_i × SPCM_i)**
         - **S_exec_day = ceil(S_exec_month ÷ OM)**
         - **S_sched_day = ceil(S_exec_day ÷ (1 − α))**
         - **A_req = ceil(S_sched_day ÷ TF)**
-    
-        Notes:
-        - **Refly is not attrition.** Refly creates additional workload to achieve the *effective* training requirement.
-        - **Attrition** still inflates scheduled lines above executed requirement.
-    
+
         ---
-    
-        ## 5) Operational Requirements (non-crew) effects on availability (structure side)
-    
-        These are **reserved tails** (they reduce FHP availability, not crew demand):
+
+        ## 4) NS Trg (Training Flight)
+        - **S_student_effective = Student_crews × SPCM_student**
+        - **S_student_gross = S_student_effective ÷ (1 − Refly)**
+        - **S_exec_month = S_student_gross + IP_sorties_month**
+        - **S_exec_day = ceil(S_exec_month ÷ OM)**
+        - **S_sched_day = ceil(S_exec_day ÷ (1 − α))**
+        - **A_req = ceil(S_sched_day ÷ TF)**
+
+        ---
+
+        ## 5) Operational Requirements (non-crew) effects on availability
         - **Op_total = Spares + Trainers + FleetMgmt + Contingency + Alert**
         - **Op_reserved = min(EP_home, Op_total)**
         - **Avail_FHP = max(EP_home − Op_reserved, 0)**
         - **Avail_eff = Avail_FHP + NMC_flyable**
-    
+
         ---
-    
+
         ## 6) Turn Pattern implication (2-Go baseline)
-    
-        Given TF and an AM go count:
         - **PM_turns ≈ floor(AM × (TF − 1))**
         - **Total sorties/day ≈ AM + PM**
-    
-        This is why raising TF can reduce AM demand but can increase PM burden.
-    
-        ---
         """)
 
-    if show_example:
-        st.markdown("""
-        ### Example (numbers applied)
+        if show_example:
+            st.markdown("""
+            ### Example (numbers applied)
 
-        **Operational (Crew-only)**
-        - PAI=16, CR=1.2 ⇒ Crews_base=ceil(1.2×16)=ceil(19.2)=20  
-        - SPCM=4 ⇒ S_exec_month=20×4=80  
-        - OM=20 ⇒ S_exec_day=ceil(80/20)=4  
-        - α=0.20 ⇒ S_sched_day=ceil(4/0.8)=ceil(5)=5  
-        - TF=1.5 ⇒ A_req=ceil(5/1.5)=ceil(3.33)=4  
+            **Operational (Crew-only)**
+            - PAI=16, CR=1.2 ⇒ Crews_base=ceil(1.2×16)=ceil(19.2)=20  
+            - SPCM=4 ⇒ S_exec_month=20×4=80  
+            - OM=20 ⇒ S_exec_day=ceil(80/20)=4  
+            - α=0.20 ⇒ S_sched_day=ceil(4/0.8)=ceil(5)=5  
+            - TF=1.5 ⇒ A_req=ceil(5/1.5)=ceil(3.33)=4  
 
-        **Training (NS Trg)**
-        - Student_crews=12, SPCM_student=6 ⇒ S_student_effective=72  
-        - Refly=10% ⇒ S_student_gross=72/0.9=80  
-        - IP_sorties_month=20 ⇒ S_exec_month=100  
-        - OM=20 ⇒ S_exec_day=ceil(100/20)=5  
-        - α=0.20 ⇒ S_sched_day=ceil(5/0.8)=ceil(6.25)=7  
-        - TF=1.5 ⇒ A_req=ceil(7/1.5)=ceil(4.67)=5
-        """)
-
+            **Training (NS Trg)**
+            - Student_crews=12, SPCM_student=6 ⇒ S_student_effective=72  
+            - Refly=10% ⇒ S_student_gross=72/0.9=80  
+            - IP_sorties_month=20 ⇒ S_exec_month=100  
+            - OM=20 ⇒ S_exec_day=ceil(100/20)=5  
+            - α=0.20 ⇒ S_sched_day=ceil(5/0.8)=ceil(6.25)=7  
+            - TF=1.5 ⇒ A_req=ceil(7/1.5)=ceil(4.67)=5
+            """)
 
     # ---- Example Toggle -------------------------------------------------
     show_example = st.checkbox("Show worked example (formulas + numbers)", value=False, key="howto_show_example")
-    
+
     if show_example:
         st.markdown("### Worked Example")
-    
-        # Pull current values if present; otherwise use defaults
-        # (These keys are from our RIM tab inputs; adjust if your keys differ.)
+
         pai = int(st.session_state.get("rim_pai", st.session_state.get("rim_pai_beta", 16)))
         cr = float(st.session_state.get("rim_crew_ratio_beta", 1.2))
         spcm = float(st.session_state.get("rim_spcm_beta", 4.0))
         om = int(st.session_state.get("rim_om_days_beta", 20))
         tf = float(st.session_state.get("weekly_turn_factor", st.session_state.get("rim_tf_manual_beta", 1.5)))
-    
-        # Attrition slider is stored as percent in our UI; convert to 0..1
+
         attr_pct = float(st.session_state.get("rim_attr_rate_beta", 20.0))
         alpha = max(0.0, min(0.95, attr_pct / 100.0))
-    
-        # Optional overhead pools (if user already set them); otherwise example 0
-        # If you store overhead pools in a list, you can replace this with that logic.
-        # We'll try common keys we used for the Crew Overhead expander:
+
         def get_int(key: str, default: int = 0) -> int:
             try:
                 return int(st.session_state.get(key, default))
             except Exception:
                 return default
-    
+
         def get_float(key: str, default: float = 0.0) -> float:
             try:
                 return float(st.session_state.get(key, default))
             except Exception:
                 return default
-    
+
         overhead_groups = [
             ("CMR Wingmen",      get_int("rim_cmr_wg_count", 0), get_float("rim_cmr_wg_spcm", 0.0)),
             ("CMR Flight Leads", get_int("rim_cmr_fl_count", 0), get_float("rim_cmr_fl_spcm", 0.0)),
             ("BMC Wingmen",      get_int("rim_bmc_wg_count", 0), get_float("rim_bmc_wg_spcm", 0.0)),
             ("BMC Flight Leads", get_int("rim_bmc_fl_count", 0), get_float("rim_bmc_fl_spcm", 0.0)),
         ]
-    
-        # --- Crew-only math ---
+
         crews_base = math.ceil(cr * pai)
         s_exec_month = crews_base * spcm
         s_exec_day = math.ceil(s_exec_month / max(1, om))
         s_sched_day = math.ceil(s_exec_day / max(1e-6, (1.0 - alpha)))
         a_req = math.ceil(s_sched_day / max(1e-6, tf))
-    
+
         st.markdown(
             f"""
-    **Inputs used**
-    - PAI = **{pai}**
-    - Crew Ratio (CR) = **{cr:.2f}**
-    - SPCM = **{spcm:.2f}**
-    - OM days = **{om}**
-    - TF = **{tf:.2f}**
-    - Attrition α = **{alpha:.0%}**
-    
-    ---
-    
-    ### A) Crew-only (base crews via ratio)
-    
-    **1) Base crews**
-    - Crews_base = ceil(CR × PAI)  
-    - Crews_base = ceil({cr:.2f} × {pai}) = ceil({cr*pai:.2f}) = **{crews_base}**
-    
-    **2) Monthly executed sorties**
-    - S_exec_month = Crews_base × SPCM  
-    - S_exec_month = {crews_base} × {spcm:.2f} = **{s_exec_month:.0f}**
-    
-    **3) Daily executed requirement**
-    - S_exec_day = ceil(S_exec_month ÷ OM)  
-    - S_exec_day = ceil({s_exec_month:.0f} ÷ {om}) = ceil({s_exec_month/om:.2f}) = **{s_exec_day}**
-    
-    **4) Daily scheduled lines required (undo attrition)**
-    - S_sched_day = ceil(S_exec_day ÷ (1 − α))  
-    - S_sched_day = ceil({s_exec_day} ÷ (1 − {alpha:.2f})) = ceil({s_exec_day/(1-alpha):.2f}) = **{s_sched_day}**
-    
-    **5) Aircraft required**
-    - A_req = ceil(S_sched_day ÷ TF)  
-    - A_req = ceil({s_sched_day} ÷ {tf:.2f}) = ceil({s_sched_day/tf:.2f}) = **{a_req}**
-    """
+**Inputs used**
+- PAI = **{pai}**
+- Crew Ratio (CR) = **{cr:.2f}**
+- SPCM = **{spcm:.2f}**
+- OM days = **{om}**
+- TF = **{tf:.2f}**
+- Attrition α = **{alpha:.0%}**
+
+---
+
+### A) Crew-only (base crews via ratio)
+
+**1) Base crews**
+- Crews_base = ceil(CR × PAI)  
+- Crews_base = ceil({cr:.2f} × {pai}) = ceil({cr*pai:.2f}) = **{crews_base}**
+
+**2) Monthly executed sorties**
+- S_exec_month = Crews_base × SPCM  
+- S_exec_month = {crews_base} × {spcm:.2f} = **{s_exec_month:.0f}**
+
+**3) Daily executed requirement**
+- S_exec_day = ceil(S_exec_month ÷ OM)  
+- S_exec_day = ceil({s_exec_month:.0f} ÷ {om}) = ceil({s_exec_month/om:.2f}) = **{s_exec_day}**
+
+**4) Daily scheduled lines required (undo attrition)**
+- S_sched_day = ceil(S_exec_day ÷ (1 − α))  
+- S_sched_day = ceil({s_exec_day} ÷ (1 − {alpha:.2f})) = ceil({s_exec_day/(1-alpha):.2f}) = **{s_sched_day}**
+
+**5) Aircraft required**
+- A_req = ceil(S_sched_day ÷ TF)  
+- A_req = ceil({s_sched_day} ÷ {tf:.2f}) = ceil({s_sched_day/tf:.2f}) = **{a_req}**
+"""
         )
-    
-        # --- Crew + Overhead math ---
+
         s_extra_month = 0
         used_groups = []
         for name, cnt, grp_spcm in overhead_groups:
@@ -2867,71 +2989,201 @@ elif sim_choice == "SPECTRE Flight Manual":
                 s_i = math.ceil(cnt * grp_spcm)
                 s_extra_month += s_i
                 used_groups.append((name, cnt, grp_spcm, s_i))
-    
+
         if used_groups:
             s_exec_month_total = s_exec_month + s_extra_month
             s_exec_day_total = math.ceil(s_exec_month_total / max(1, om))
             s_sched_day_total = math.ceil(s_exec_day_total / max(1e-6, (1.0 - alpha)))
             a_req_total = math.ceil(s_sched_day_total / max(1e-6, tf))
-    
+
             lines = []
             for (name, cnt, grp_spcm, s_i) in used_groups:
                 lines.append(f"- {name}: ceil({cnt} × {grp_spcm:.2f}) = **{s_i}** sorties/month")
-    
+
             st.markdown(
                 f"""
-    ---
-    
-    ### B) Crew + Overhead (ratio crews + extra pools)
-    
-    **Overhead pools included**
-    {chr(10).join(lines)}
-    
-    **Extra monthly executed sorties**
-    - S_extra_month = Σ ceil(Crews_i × SPCM_i) = **{s_extra_month}**
-    
-    **Total executed monthly sorties**
-    - S_exec_month_total = S_exec_month + S_extra_month  
-    - = {s_exec_month:.0f} + {s_extra_month} = **{s_exec_month_total:.0f}**
-    
-    **Daily executed**
-    - S_exec_day_total = ceil({s_exec_month_total:.0f} ÷ {om}) = **{s_exec_day_total}**
-    
-    **Daily scheduled (after attrition)**
-    - S_sched_day_total = ceil({s_exec_day_total} ÷ (1 − {alpha:.2f})) = **{s_sched_day_total}**
-    
-    **Aircraft required**
-    - A_req_total = ceil({s_sched_day_total} ÷ {tf:.2f}) = **{a_req_total}**
-    """
+---
+
+### B) Crew + Overhead (ratio crews + extra pools)
+
+**Overhead pools included**
+{chr(10).join(lines)}
+
+**Extra monthly executed sorties**
+- S_extra_month = Σ ceil(Crews_i × SPCM_i) = **{s_extra_month}**
+
+**Total executed monthly sorties**
+- S_exec_month_total = S_exec_month + S_extra_month  
+- = {s_exec_month:.0f} + {s_extra_month} = **{s_exec_month_total:.0f}**
+
+**Daily executed**
+- S_exec_day_total = ceil({s_exec_month_total:.0f} ÷ {om}) = **{s_exec_day_total}**
+
+**Daily scheduled (after attrition)**
+- S_sched_day_total = ceil({s_exec_day_total} ÷ (1 − {alpha:.2f})) = **{s_sched_day_total}**
+
+**Aircraft required**
+- A_req_total = ceil({s_sched_day_total} ÷ {tf:.2f}) = **{a_req_total}**
+"""
             )
         else:
             st.info("No overhead pools are currently set (>0 crews and >0 SPCM). Add values in Crew Overhead to see Crew+Overhead and Overhead-only examples.")
-    
-        # --- Overhead-only math (if overhead groups exist) ---
+
         if used_groups:
             s_exec_month_oh = s_extra_month
             s_exec_day_oh = math.ceil(s_exec_month_oh / max(1, om))
             s_sched_day_oh = math.ceil(s_exec_day_oh / max(1e-6, (1.0 - alpha)))
             a_req_oh = math.ceil(s_sched_day_oh / max(1e-6, tf))
-    
+
             st.markdown(
                 f"""
-    ---
-    
-    ### C) Overhead-only (ignore crew ratio; overhead pools only)
-    
-    **Executed monthly sorties**
-    - S_exec_month = **{s_exec_month_oh}**
-    
-    **Daily executed**
-    - S_exec_day = ceil({s_exec_month_oh} ÷ {om}) = **{s_exec_day_oh}**
-    
-    **Daily scheduled (after attrition)**
-    - S_sched_day = ceil({s_exec_day_oh} ÷ (1 − {alpha:.2f})) = **{s_sched_day_oh}**
-    
-    **Aircraft required**
-    - A_req = ceil({s_sched_day_oh} ÷ {tf:.2f}) = **{a_req_oh}**
-    """
+---
+
+### C) Overhead-only (ignore crew ratio; overhead pools only)
+
+**Executed monthly sorties**
+- S_exec_month = **{s_exec_month_oh}**
+
+**Daily executed**
+- S_exec_day = ceil({s_exec_month_oh} ÷ {om}) = **{s_exec_day_oh}**
+
+**Daily scheduled (after attrition)**
+- S_sched_day = ceil({s_exec_day_oh} ÷ (1 − {alpha:.2f})) = **{s_sched_day_oh}**
+
+**Aircraft required**
+- A_req = ceil({s_sched_day_oh} ÷ {tf:.2f}) = **{a_req_oh}**
+"""
             )
 
-    st.info("Tip: Use Weekly to understand execution risk; use RIM/North Star to explain *why* you can’t meet everything at once.")
+    with st.expander("⚠️ Troubleshooting & Common Issues", expanded=False):
+
+        st.markdown("""
+    ### When results look wrong
+
+    Most unusual outputs come from input assumptions rather than software errors.
+    If a result seems unrealistic, check the items below.
+
+    ---
+
+    ### Personnel Simulation Issues
+
+    **Problem:** Sortie capacity is extremely high for some months  
+    **Likely cause:** Labor hours per sortie became very small.
+
+    **Check:**
+    - MMH/FHR values in the uploaded template
+    - Average Sortie Duration (ASD)
+    - Global Labor Hrs/Sortie input
+
+    **Explanation:**
+    SPECTRE calculates monthly labor burden using:
+
+    `Labor Hrs/Sortie = MMH/FHR × ASD`
+
+    If MMH/FHR is missing or very small, the model may estimate extremely low maintenance effort per sortie.
+
+    **Fix:**
+    - Ensure MMH/FHR values are realistic
+    - Verify ASD is correct
+    - Confirm fallback Labor Hrs/Sortie is reasonable
+
+    ---
+
+    ### MMH/FHR Upload Issues
+
+    **Problem:** Uploaded MMH/FHR file does not change the results
+
+    **Check:**
+    - The template contains the columns:
+
+
+    Month
+    MMH/FHR
+
+
+    - Month names are recognizable (October, November, etc.)
+
+    **Explanation:**
+    If the column headers or month names do not match expected values,
+    SPECTRE may ignore the rows.
+
+    **Fix:**
+    Download a fresh template and copy your data into it.
+
+    ---
+
+    ### Workcenter Template Issues
+
+    **Problem:** Personnel simulation runs but manpower numbers appear incorrect.
+
+    **Check:**
+    - Workcenter names exist
+    - Authorized and Assigned values are numeric
+    - No negative values are present
+
+    **Explanation:**
+    Workcenter manpower drives available maintenance labor.
+    Incorrect values here will propagate through the simulation.
+
+    ---
+
+    ### Monthly Personnel Drain Issues
+
+    **Problem:** Wrench-turner counts appear lower than expected.
+
+    **Check the monthly drain matrix:**
+
+    - Leave %
+    - TDY %
+    - Deploy %
+    - Out-of-Hide %
+
+    These values represent manpower removed from production tasks.
+
+    High values will reduce available maintenance capacity.
+
+    ---
+
+    ### Interpreting Output Differences
+
+    **Why do some months look very different from others?**
+
+    Possible reasons include:
+
+    - Monthly manpower drains
+    - Different MMH/FHR values
+    - Changes in O&M days
+    - Different sortie goals
+    - Workcenter bottlenecks
+
+    SPECTRE highlights limiting factors to help identify which constraint
+    is driving the result.
+
+    ---
+
+    ### Resetting the simulation
+
+    If results appear inconsistent:
+
+    1. Clear any uploaded templates
+    2. Re-enter baseline values
+    3. Re-upload templates if needed
+    4. Run the simulation again
+
+    This ensures the model is using the intended inputs.
+
+    ---
+
+    ### If something still seems incorrect
+
+    Check the following:
+
+    - Input units (hours vs percentages)
+    - Template column headers
+    - Month names in uploaded files
+    - Extremely small or extremely large input values
+
+    Most issues resolve once inputs are verified.
+    """)
+
+    st.info("Tip: Use Weekly to understand execution risk; use RIM/North Star to explain why structure, performance, or demand may not align.")

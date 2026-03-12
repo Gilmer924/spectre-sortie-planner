@@ -35,9 +35,7 @@ Thumbs.db
 
 # Allow official app templates
 !templates/
-!templates/**/*.csv
-!templates/**/*.xlsx
-!templates/**/*.xls
+!templates/**
 
 # Logs and coverage
 *.log
