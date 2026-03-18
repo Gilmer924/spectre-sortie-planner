@@ -1285,6 +1285,7 @@ elif sim_choice == "Annual Historical Simulation":
     default_matrix = pd.DataFrame({
         "Month": month_names,
         "O&M Days": [20] * 12,
+        "Additional No-Fly Days": [0] * 12,
 
         # Planned non-possessed tails by month (Depot / Mods / UPNR)
         "Depot/UPNR Tails": [0] * 12,
@@ -1293,9 +1294,9 @@ elif sim_choice == "Annual Historical Simulation":
         "Scheduled MX Tails": [0] * 12,
 
         # NEW: Off-station bins (force-flow)
-        "Deployment Tails": [0] * 12,          # off-station, no home training
-        "TDY Tails": [0] * 12,                  # off-station, can still produce hours
-        "TDY Hours per Tail (mo)": [0.0] * 12,   # avg monthly hours produced per TDY tail
+        "Deployment Tails": [0] * 12,
+        "TDY Tails": [0] * 12,
+        "TDY Hours per Tail (mo)": [0.0] * 12,
 
         "Turn Pattern": ["8x6"] * 12,
         "Commit %": [65] * 12,
@@ -1310,6 +1311,14 @@ elif sim_choice == "Annual Historical Simulation":
             hide_index=True,
             key="annual_planning_grid"
         )
+
+    preview_df = plan_df[["Month", "O&M Days", "Additional No-Fly Days"]].copy()
+    preview_df["Effective O&M Days"] = (
+        preview_df["O&M Days"] - preview_df["Additional No-Fly Days"]
+    ).clip(lower=0)
+
+    st.caption("Effective monthly fly-day plan after additional no-fly deductions")
+    st.dataframe(preview_df, use_container_width=True, hide_index=True)
 
     # --- 4) Top-level planning goals ---
     with st.expander("🎯 FY Goals & Assumptions", expanded=True):
@@ -1360,9 +1369,14 @@ elif sim_choice == "Annual Historical Simulation":
 
     # --- 5) Extract planning inputs as dicts keyed by month_num ---
     om_days = {m: int(plan_df.loc[i, "O&M Days"]) for i, m in enumerate(months)}
+    additional_no_fly_days = {
+        m: int(plan_df.loc[i, "Additional No-Fly Days"]) for i, m in enumerate(months)
+    }
+    effective_om_days = {
+        m: max(0, om_days[m] - additional_no_fly_days[m]) for m in months
+    }
     depot_upnr_tails = {m: int(plan_df.loc[i, "Depot/UPNR Tails"]) for i, m in enumerate(months)}
 
-    # FIX: Map the UI column "Scheduled MX Tails" to the variable "planned_degraders"
     planned_degraders = {m: int(plan_df.loc[i, "Scheduled MX Tails"]) for i, m in enumerate(months)}
 
     deployment_tails = {m: int(plan_df.loc[i, "Deployment Tails"]) for i, m in enumerate(months)}
@@ -1388,8 +1402,12 @@ elif sim_choice == "Annual Historical Simulation":
             "TAI": TAI,
             "PAA": PAA,
             "PAI": PAI,
-        
-            "om_days": om_days,
+
+            "om_days": effective_om_days,
+            "raw_om_days": om_days,
+            "additional_no_fly_days": additional_no_fly_days,
+            "effective_om_days": effective_om_days,
+
             "planned_degraders": planned_degraders,
             "planned_depot_upnr": depot_upnr_tails,
             "planned_deploy_tails": deployment_tails,
@@ -1398,14 +1416,12 @@ elif sim_choice == "Annual Historical Simulation":
             "turn_patterns": turn_patterns,
             "commit_rates": commit_rates,
             "uncertainty": uncertainty,
-        
-            # NEW control inputs
+
             "trials": int(trials),
             "seed": int(seed),
             "enable_bf2": bool(enable_bf2),
             "sortie_goal": {m: int(round(FY_sortie_goal / 12.0)) for m in months} if FY_sortie_goal > 0 else {},
-        
-            # Optional: used by _summarize commit risk threshold
+
             "commit_thresh": 0.80,
         }
 
@@ -1508,6 +1524,48 @@ elif sim_choice == "Annual Historical Simulation":
         if "month" not in results_df.columns:
             results_df["month"] = months_seq[:len(results_df)]
         results_df["month_name"] = [calendar.month_abbr[int(m)] for m in results_df["month"]]
+
+                # --- NEW: BF2 O&M / Fly-Day Supportability Summary ---
+        if "bf2_effective_om_days_mean" in results_df.columns:
+            fy_calendar_fly_days = float(results_df.get("bf2_calendar_fly_days_mean", pd.Series([0]*len(results_df))).sum())
+            fy_requested_om_days = float(results_df.get("bf2_requested_om_days_mean", pd.Series([0]*len(results_df))).sum())
+            fy_effective_om_days = float(results_df.get("bf2_effective_om_days_mean", pd.Series([0]*len(results_df))).sum())
+            fy_utilized_fly_days = float(results_df.get("bf2_fly_days_utilized_mean", pd.Series([0]*len(results_df))).sum())
+            fy_fully_supported_days = float(results_df.get("bf2_fly_days_fully_supported_mean", pd.Series([0]*len(results_df))).sum())
+
+            st.subheader("🗓️ O&M Day Supportability")
+
+            o1, o2, o3, o4, o5 = st.columns(5)
+            with o1:
+                st.metric("FY Calendar Fly Days", f"{fy_calendar_fly_days:.1f}")
+            with o2:
+                st.metric("FY Requested O&M Days", f"{fy_requested_om_days:.1f}")
+            with o3:
+                st.metric("FY Effective O&M Days", f"{fy_effective_om_days:.1f}")
+            with o4:
+                st.metric("FY Utilized Fly Days", f"{fy_utilized_fly_days:.1f}")
+            with o5:
+                st.metric("FY Fully Supported Days", f"{fy_fully_supported_days:.1f}")
+
+            om_support_df = results_df[[
+                "month_name",
+                "bf2_calendar_fly_days_mean",
+                "bf2_requested_om_days_mean",
+                "bf2_effective_om_days_mean",
+                "bf2_fly_days_utilized_mean",
+                "bf2_fly_days_fully_supported_mean",
+            ]].copy()
+
+            om_support_df.columns = [
+                "Month",
+                "Calendar Fly Days",
+                "Requested O&M Days",
+                "Effective O&M Days",
+                "Utilized Fly Days",
+                "Fully Supported Days",
+            ]
+
+            st.dataframe(om_support_df, use_container_width=True, hide_index=True)
 
         # st.write("Bridge check:", results_df.columns.tolist())
         # st.write("mc_rate_mean head:", results_df["mc_rate_mean"].head().tolist())
@@ -1646,7 +1704,6 @@ elif sim_choice == "Annual Historical Simulation":
             mc_col = "mc_sim"
         else:
             mc_col = None
-
         
         if mc_col:
             results_df["mc_gap_to_target"] = results_df[mc_col] - mc_target

@@ -162,16 +162,16 @@ def run_month(
     ga_rate_per_attempt: float,
     p_ga_spared: float,
     fix_p1: float, fix_p2: float, fix_p3: float,
-    # carryover pipeline from prior month
     r1: int, r2: int, r3: int, rL: int,
-    # long-repair behavior knobs
     p_go_long: float = 0.15,
     p_long_return: float = 0.25,
-    # spare policy knobs (POC defaults; can move to planning inputs later)
-    spare_cap_pct: float = 0.20,     # doctrine: don't exceed 20% of PAA as spares
-    min_spares: int = 1,             # typical default
-    spare_pad_factor: float = 2.0,  # >1.0 pads spares above expected GA volume
-    sorties_per_jet_per_day: float = 1.5,  # capacity clamp; POC proxy for turn pattern
+    spare_cap_pct: float = 0.20,
+    min_spares: int = 1,
+    spare_pad_factor: float = 2.0,
+    sorties_per_jet_per_day: float = 1.5,
+    holidays=None,
+    family_days=None,
+    add_one_weekend: bool = True,
     print_days: bool = False,
 ):
     # Commit cap against PAA (constant planning restraint)
@@ -180,13 +180,30 @@ def run_month(
     # Daily attempt plan (calendar-driven)
     year, month_num = fy26_month_to_calendar(month_key)
 
+    holidays = holidays or set()
+    family_days = family_days or set()
+
     fly_dates = build_fly_calendar(
         year=year,
         month=month_num,
-        add_one_weekend=True,
-        holidays=set(),
-        family_days=set(),
+        add_one_weekend=add_one_weekend,
+        holidays=holidays,
+        family_days=family_days,
     )
+
+    # Calendar-derived fly capacity
+    calendar_fly_days = len(fly_dates)
+    requested_om_days = int(om_days)
+
+    # Final usable fly days cannot exceed either:
+    # 1) what the user requested, or
+    # 2) what the calendar actually supports
+    effective_om_days = min(requested_om_days, calendar_fly_days)
+
+    # If the user requested fewer O&M days than the calendar allows,
+    # trim the fly calendar down to that many days.
+    if effective_om_days < calendar_fly_days:
+        fly_dates = sorted(fly_dates)[:effective_om_days]
 
     attempt_plan, fly_mask = build_attempt_plan_from_calendar(
         days_in_month=days,
@@ -196,6 +213,13 @@ def run_month(
 
     # Ledger totals
     ledger = {
+        "calendar_fly_days": int(calendar_fly_days),
+        "requested_om_days": int(requested_om_days),
+        "effective_om_days": int(effective_om_days),
+        "fly_days_scheduled": 0,
+        "fly_days_utilized": 0,
+        "fly_days_fully_supported": 0,
+
         "breaks_in": 0,
         "returns_out": 0,
         "gate_1d": 0,
@@ -221,7 +245,14 @@ def run_month(
     }
 
     if print_days:
-        print(f"\n{month_key}: days={days}  OH_sched={scheduled_overhead_tails}  OM={om_days}  AttemptMo={attempted_sorties_month}")
+        print(
+            f"\n{month_key}: days={days}  "
+            f"OH_sched={scheduled_overhead_tails}  "
+            f"OM_req={requested_om_days}  "
+            f"CalFly={calendar_fly_days}  "
+            f"OM_eff={effective_om_days}  "
+            f"AttemptMo={attempted_sorties_month}"
+        )
         print("Day | WIPstart | RetOut | UnsDown_used | Avail | Commit | SpRes | Flyers | Attempt(plan->cap) | GA(T/S/NS) | Exec | BreakIn | Gate(1/2/3/L) | WIPend | OK?")
         print("-" * 160)
 
@@ -235,6 +266,9 @@ def run_month(
 
     for day in range(1, days + 1):
         is_fly_day = fly_mask[day - 1]
+
+        if is_fly_day:
+            ledger["fly_days_scheduled"] += 1
 
         # WIP at start (includes long repairs)
         wip_start = r1 + r2 + r3 + rL
@@ -277,6 +311,9 @@ def run_month(
         # If nothing committed, no attempts
         if commit_today <= 0:
             attempted_today = 0
+
+        if is_fly_day and attempted_today > 0:
+            ledger["fly_days_utilized"] += 1
 
         # ----------------------------
         # NEW: SPARE POLICY (hybrid)
@@ -345,6 +382,9 @@ def run_month(
 
         # Attrition applies to launches (airborne sortie loss)
         executed_today = rng.binomial(launches, max(0.0, 1.0 - attrition_rate))
+
+        if is_fly_day and attempted_today > 0 and executed_today >= attempted_today:
+            ledger["fly_days_fully_supported"] += 1
 
         # Maintenance burden:
         #  • ALL GA create a break (something broke on the ground)

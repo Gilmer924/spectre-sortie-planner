@@ -251,6 +251,16 @@ class HistoricalAnnualSimulation(SimulationBase):
                     
                         # commit_rate source: you already have commit_rates by month in this sim
                         commit_rate_bf2 = float(np.clip(self.safe_access(commit_rates, m, default=0.65), 0, 1))
+
+                        # --- NEW: month-specific holiday / no-fly date hooks ---
+                        holidays_by_month = self.params.get("federal_holidays_by_month", {})
+                        unit_no_fly_by_month = self.params.get("unit_no_fly_dates_by_month", {})
+
+                        month_holidays = holidays_by_month.get(m_int, holidays_by_month.get(month_key_bf2, set()))
+                        month_no_fly = unit_no_fly_by_month.get(m_int, unit_no_fly_by_month.get(month_key_bf2, set()))
+
+                        month_holidays = set(month_holidays) if month_holidays else set()
+                        month_no_fly = set(month_no_fly) if month_no_fly else set()
                     
                         ledger, _, _ = bf2.run_month(
                             rng=rng,
@@ -259,7 +269,7 @@ class HistoricalAnnualSimulation(SimulationBase):
                             paa=int(round(paa_home)),                 # BF2 runs vs home possessed pool
                             commit_rate=commit_rate_bf2,
                             scheduled_overhead_tails=sched_oh_tails,
-                            om_days=int(round(days)),                 # OM days (your existing annual logic)
+                            om_days=int(round(days)),                 # requested OM days from annual sim
                             attempted_sorties_month=attempted_sorties_month,
                             attrition_rate=attrition_rate,
                             break_rate_per_executed=float(break_rate),
@@ -267,6 +277,9 @@ class HistoricalAnnualSimulation(SimulationBase):
                             p_ga_spared=1.0,                          # TODO wire later
                             fix_p1=fix_p1, fix_p2=fix_p2, fix_p3=fix_p3,
                             r1=0, r2=0, r3=0, rL=0,
+                            holidays=month_holidays,
+                            family_days=month_no_fly,
+                            add_one_weekend=True,
                             print_days=False,
                         )
                     
@@ -285,6 +298,14 @@ class HistoricalAnnualSimulation(SimulationBase):
                             "bf2_spare_shortfall_events": float(ledger.get("spare_shortfall_events", 0.0)),
                             "bf2_ga_not_spared": float(ledger.get("ga_not_spared", 0.0)),
                             "bf2_hangar_load_pct": (float(ledger.get("peak_unsched_down", 0.0)) / max(1.0, float(paa_home))) * 100.0,
+
+                            # --- NEW: O&M / fly-day indicators ---
+                            "bf2_calendar_fly_days": float(ledger.get("calendar_fly_days", 0.0)),
+                            "bf2_requested_om_days": float(ledger.get("requested_om_days", 0.0)),
+                            "bf2_effective_om_days": float(ledger.get("effective_om_days", 0.0)),
+                            "bf2_fly_days_scheduled": float(ledger.get("fly_days_scheduled", 0.0)),
+                            "bf2_fly_days_utilized": float(ledger.get("fly_days_utilized", 0.0)),
+                            "bf2_fly_days_fully_supported": float(ledger.get("fly_days_fully_supported", 0.0)),
                         }
 
                     monthly.append({
@@ -323,6 +344,13 @@ class HistoricalAnnualSimulation(SimulationBase):
                         "bf2_spare_shortfall_events": bf2_out.get("bf2_spare_shortfall_events", 0.0),
                         "bf2_ga_not_spared": bf2_out.get("bf2_ga_not_spared", 0.0),
 
+                        # --- NEW: O&M / fly-day indicators ---
+                        "bf2_calendar_fly_days": bf2_out.get("bf2_calendar_fly_days", 0.0),
+                        "bf2_requested_om_days": bf2_out.get("bf2_requested_om_days", 0.0),
+                        "bf2_effective_om_days": bf2_out.get("bf2_effective_om_days", 0.0),
+                        "bf2_fly_days_scheduled": bf2_out.get("bf2_fly_days_scheduled", 0.0),
+                        "bf2_fly_days_utilized": bf2_out.get("bf2_fly_days_utilized", 0.0),
+                        "bf2_fly_days_fully_supported": bf2_out.get("bf2_fly_days_fully_supported", 0.0),
                     })
 
                 trial_results.append(monthly)
@@ -351,14 +379,13 @@ class HistoricalAnnualSimulation(SimulationBase):
             flyable  = get_vector("flyable_ac", 0)
             days_vec = get_vector("days", 20)
             
-            # 2. PLANNING INPUT VECTORS 
-            # CHANGE THESE to match the keys we just added to monthly.append
-            depot_vec  = get_vector("depot", 0)   # Was "planned_depot_upnr"
-            deploy_vec = get_vector("deploy", 0)  # Was "planned_deploy_tails"
-            tdy_vec    = get_vector("tdy", 0)     # Was "planned_tdy_tails"
+            # 2. PLANNING INPUT VECTORS
+            depot_vec  = get_vector("depot", 0)
+            deploy_vec = get_vector("deploy", 0)
+            tdy_vec    = get_vector("tdy", 0)
 
             # 3. MAINTENANCE & STATS VECTORS
-            mc_sim_vec = get_vector("mc_sim")
+            mc_sim_vec  = get_vector("mc_sim")
             mc_hist_vec = get_vector("mc_hist")
             asd_vec     = get_vector("asd")
             nmc_s       = get_vector("nmc_sched", 0)
@@ -370,7 +397,8 @@ class HistoricalAnnualSimulation(SimulationBase):
             f24_vec  = get_vector("fixes_24hr", 0)
             long_vec = get_vector("long_fixes", 0)
             load_vec = get_vector("hangar_load_pct", 0)
-            
+
+            # 5. BF2 VECTORS
             bf2_g1_vec   = get_vector("bf2_gate_1d", 0)
             bf2_g2_vec   = get_vector("bf2_gate_2d", 0)
             bf2_g3_vec   = get_vector("bf2_gate_3d", 0)
@@ -379,23 +407,31 @@ class HistoricalAnnualSimulation(SimulationBase):
             bf2_sf_vec   = get_vector("bf2_shortfall_days", 0)
             bf2_sp_vec   = get_vector("bf2_spares_reserved", 0)
 
+            # NEW: BF2 O&M / fly-day vectors
+            bf2_cal_days_vec      = get_vector("bf2_calendar_fly_days", 0)
+            bf2_req_om_vec        = get_vector("bf2_requested_om_days", 0)
+            bf2_eff_om_vec        = get_vector("bf2_effective_om_days", 0)
+            bf2_sched_days_vec    = get_vector("bf2_fly_days_scheduled", 0)
+            bf2_util_days_vec     = get_vector("bf2_fly_days_utilized", 0)
+            bf2_support_days_vec  = get_vector("bf2_fly_days_fully_supported", 0)
 
             # 6. COMMIT MATH (Daily Demand vs Daily Supply)
             daily_req_sorties = np.divide(sched, days_vec, out=np.zeros_like(sched), where=days_vec > 0)
-            commit_pct = np.divide(daily_req_sorties * 100.0, flyable, 
-                                   out=np.zeros_like(flyable), 
-                                   where=flyable > 0)
+            commit_pct = np.divide(
+                daily_req_sorties * 100.0,
+                flyable,
+                out=np.zeros_like(flyable),
+                where=flyable > 0
+            )
 
             valid_commit = commit_pct[np.isfinite(commit_pct)]
             over_risk = float(np.mean(valid_commit > commit_thresh) * 100.0) if len(valid_commit) > 0 else 0.0
 
-            # Debugging Output
-            #print(f"Month {m} - Avg Flyable: {np.mean(flyable):.1f} | Avg Commit: {np.mean(valid_commit) if len(valid_commit)>0 else 0:.1f}%")
-
-            # 6. BUILD SUMMARY
+            # 7. BUILD SUMMARY
             summary.append({
                 "month": m,
                 "month_name": calendar.month_abbr[m] if isinstance(m, int) else str(m),
+
                 "scheduled_mean": float(np.nanmean(sched)),
                 "flown_mean": float(np.nanmean(flown)),
                 "mc_sim": float(np.nanmean(mc_sim_vec)) if not np.all(np.isnan(mc_sim_vec)) else 0.0,
@@ -412,12 +448,14 @@ class HistoricalAnnualSimulation(SimulationBase):
                 "deployment_mean": float(np.nanmean(deploy_vec)),
                 "tdy_mean": float(np.nanmean(tdy_vec)),
 
+                # BF1 / current engine means
                 "fixes_8hr_mean": float(np.nanmean(f8_vec)),
                 "fixes_12hr_mean": float(np.nanmean(f12_vec)),
                 "fixes_24hr_mean": float(np.nanmean(f24_vec)),
                 "long_fixes_mean": float(np.nanmean(long_vec)),
                 "hangar_load_pct_mean": float(np.nanmean(load_vec)),
 
+                # BF2 means
                 "bf2_gate_1d_mean": float(np.nanmean(bf2_g1_vec)),
                 "bf2_gate_2d_mean": float(np.nanmean(bf2_g2_vec)),
                 "bf2_gate_3d_mean": float(np.nanmean(bf2_g3_vec)),
@@ -426,6 +464,13 @@ class HistoricalAnnualSimulation(SimulationBase):
                 "bf2_shortfall_days_mean": float(np.nanmean(bf2_sf_vec)),
                 "bf2_spares_reserved_mean": float(np.nanmean(bf2_sp_vec)),
 
+                # NEW: BF2 O&M / fly-day means
+                "bf2_calendar_fly_days_mean": float(np.nanmean(bf2_cal_days_vec)),
+                "bf2_requested_om_days_mean": float(np.nanmean(bf2_req_om_vec)),
+                "bf2_effective_om_days_mean": float(np.nanmean(bf2_eff_om_vec)),
+                "bf2_fly_days_scheduled_mean": float(np.nanmean(bf2_sched_days_vec)),
+                "bf2_fly_days_utilized_mean": float(np.nanmean(bf2_util_days_vec)),
+                "bf2_fly_days_fully_supported_mean": float(np.nanmean(bf2_support_days_vec)),
             })
 
         return summary
