@@ -172,6 +172,7 @@ def run_month(
     holidays=None,
     family_days=None,
     add_one_weekend: bool = True,
+    collect_daily: bool = False,
     print_days: bool = False,
 ):
     # Commit cap against PAA (constant planning restraint)
@@ -243,6 +244,8 @@ def run_month(
         "shortfall_days": 0,
         "peak_unsched_down": 0,
     }
+
+    daily_rows = [] if collect_daily else None
 
     if print_days:
         print(
@@ -439,6 +442,44 @@ def run_month(
         ledger["attempted_sorties"] += int(attempted_today)
         ledger["executed_sorties"] += int(executed_today)
 
+        if collect_daily:
+            day_date = date(year, month_num, day)
+            daily_rows.append({
+                "day": int(day),
+                "calendar_date": day_date.isoformat(),
+                "day_name": day_date.strftime("%a"),
+                "is_fly_day": bool(is_fly_day),
+
+                "wip_start": int(wip_start),
+                "returns_out": int(returns_out),
+                "unsched_down_used": int(unsched_down_used),
+
+                "avail": int(avail),
+                "commit_today": int(commit_today),
+                "spares_reserved_today": int(spares_reserved_today),
+                "flyers_today": int(flyers_today),
+
+                "planned_attempt_today": int(planned_attempt_today),
+                "attempted_today": int(attempted_today),
+
+                "ga_total": int(ga_total),
+                "ga_spared": int(ga_spared),
+                "ga_not_spared": int(ga_not_spared),
+
+                "launches": int(launches),
+                "executed_today": int(executed_today),
+                "breaks_in": int(breaks_in),
+
+                "gate_1d": int(gate1),
+                "gate_2d": int(gate2),
+                "gate_3d": int(gate3),
+                "gate_long": int(to_long),
+
+                "wip_end": int(wip_end),
+                "shortfall_flag": bool(executed_today < attempted_today),
+                "ledger_ok": bool(ok),
+            })
+        
         if print_days:
             print(
                 f"{day:>3} | {wip_start:>7} | {returns_out:>6} | {unsched_down_used:>11} | {avail:>5} | {commit_today:>6} |"
@@ -449,6 +490,10 @@ def run_month(
             )
 
     end_wip = r1 + r2 + r3 + rL
+
+    if collect_daily:
+        return ledger, (r1, r2, r3, rL), end_wip, daily_rows
+
     return ledger, (r1, r2, r3, rL), end_wip
 
 def run_fy_once(plan: pd.DataFrame, hist: pd.DataFrame, yp: YearParams, seed: int, print_days: bool = False) -> tuple[pd.DataFrame, dict]:

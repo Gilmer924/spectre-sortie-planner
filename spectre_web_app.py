@@ -12,6 +12,8 @@ from calendar import month_name
 import datetime
 import math
 import re
+from datetime import date, datetime
+from pandas.tseries.holiday import USFederalHolidayCalendar
 from scipy import stats
 from sim_engine import run_weekly_simulation, run_personnel_simulation, run_historical_simulation
 from io import BytesIO
@@ -40,6 +42,52 @@ _MONTH_NAME_TO_NUM = {
     "august": 8, "aug": 8,
     "september": 9, "sep": 9, "sept": 9,
 }
+
+def get_fy_date_range(fy: int):
+    start = pd.Timestamp(year=fy - 1, month=10, day=1)
+    end = pd.Timestamp(year=fy, month=9, day=30)
+    return start, end
+
+def build_federal_holidays_by_month(fy: int):
+    start, end = get_fy_date_range(fy)
+    cal = USFederalHolidayCalendar()
+    holidays = cal.holidays(start=start, end=end)
+
+    by_month = {}
+    for ts in holidays:
+        d = ts.date()
+        by_month.setdefault(d.month, set()).add(d)
+
+    return by_month
+
+def parse_no_fly_dates(text: str):
+    """
+    Accepts comma, semicolon, or newline-separated YYYY-MM-DD dates.
+    Returns a set of datetime.date objects.
+    """
+    parsed = set()
+    if not text or not str(text).strip():
+        return parsed
+
+    raw_parts = []
+    for chunk in str(text).replace(";", "\n").replace(",", "\n").splitlines():
+        val = chunk.strip()
+        if val:
+            raw_parts.append(val)
+
+    for item in raw_parts:
+        try:
+            parsed.add(datetime.strptime(item, "%Y-%m-%d").date())
+        except ValueError:
+            pass
+
+    return parsed
+
+def build_local_no_fly_by_month(date_set):
+    by_month = {}
+    for d in date_set:
+        by_month.setdefault(d.month, set()).add(d)
+    return by_month
 
 def _template_path(*parts: str) -> Path:
     """
@@ -1320,6 +1368,20 @@ elif sim_choice == "Annual Historical Simulation":
     st.caption("Effective monthly fly-day plan after additional no-fly deductions")
     st.dataframe(preview_df, use_container_width=True, hide_index=True)
 
+    with st.expander("📅 Calendar Constraints", expanded=False):
+        fiscal_year = st.number_input("Fiscal Year", value=2026, step=1)
+
+        use_federal_holidays = st.checkbox(
+            "Apply U.S. federal holidays automatically",
+            value=True
+        )
+
+        local_no_fly_text = st.text_area(
+            "Local / unit no-fly dates (YYYY-MM-DD, comma or newline separated)",
+            value="",
+            help="Example: 2025-10-13, 2025-11-28, 2025-12-26"
+        )
+    
     # --- 4) Top-level planning goals ---
     with st.expander("🎯 FY Goals & Assumptions", expanded=True):
         TAI         = st.number_input("TAI (Aircraft Inventory)", value=12, step=1)
@@ -1391,7 +1453,23 @@ elif sim_choice == "Annual Historical Simulation":
     if st.button("Run Annual Analysis"):
         rates_df_adj = rates_df.copy()
         if mc_delta != 0:
-            rates_df_adj["mc_rate"] = (rates_df["mc_rate"] * (1 + mc_delta/100)).clip(upper=1.0)
+            rates_df_adj["mc_rate"] = (rates_df["mc_rate"] * (1 + mc_delta / 100)).clip(upper=1.0)
+
+        federal_holidays_by_month = {}
+        if use_federal_holidays:
+            federal_holidays_by_month = build_federal_holidays_by_month(int(fiscal_year))
+
+        local_no_fly_dates = parse_no_fly_dates(local_no_fly_text)
+        unit_no_fly_dates_by_month = build_local_no_fly_by_month(local_no_fly_dates)
+
+        if local_no_fly_dates:
+            st.caption("Parsed local no-fly dates:")
+            st.write(sorted(local_no_fly_dates))
+
+        if federal_holidays_by_month:
+            all_holidays = sorted(d for vals in federal_holidays_by_month.values() for d in vals)
+            st.caption("Federal holidays applied:")
+            st.write(all_holidays)
 
         # Ensure the simulation knows 'Degraders' are 'Scheduled Maintenance'
         if "degraders" in rates_df_adj.columns and "nmc_sched" not in rates_df_adj.columns:
@@ -1408,11 +1486,15 @@ elif sim_choice == "Annual Historical Simulation":
             "additional_no_fly_days": additional_no_fly_days,
             "effective_om_days": effective_om_days,
 
+            "federal_holidays_by_month": federal_holidays_by_month,
+            "unit_no_fly_dates_by_month": unit_no_fly_dates_by_month,
+
             "planned_degraders": planned_degraders,
             "planned_depot_upnr": depot_upnr_tails,
             "planned_deploy_tails": deployment_tails,
             "planned_tdy_tails": tdy_tails,
             "planned_tdy_hours_per_tail": tdy_hours_per_tail,
+
             "turn_patterns": turn_patterns,
             "commit_rates": commit_rates,
             "uncertainty": uncertainty,
@@ -1428,12 +1510,47 @@ elif sim_choice == "Annual Historical Simulation":
         sim = HistoricalAnnualSimulation()
         sim.params = sim_params
 
-        # Ensure the simulation knows 'Degraders' are 'Scheduled Maintenance'
-        if "degraders" in rates_df_adj.columns and "nmc_sched" not in rates_df_adj.columns:
-            rates_df_adj["nmc_sched"] = rates_df_adj["degraders"]
-
         # Execute simulation
         all_trials, summary = sim.simulate(trials=int(sim_params.get("trials", 500)))
+        bf2_daily_trace = getattr(sim, "bf2_daily_trace", {})
+
+        # Save results so widget changes do not force the user to rerun
+        st.session_state["annual_sim_ran"] = True
+        st.session_state["annual_all_trials"] = all_trials
+        st.session_state["annual_summary"] = summary
+        st.session_state["annual_bf2_daily_trace"] = bf2_daily_trace
+        st.session_state["annual_sim_params"] = sim_params
+        st.session_state["annual_asd_dict"] = asd_dict
+        st.session_state["annual_FY_goal"] = FY_goal
+        st.session_state["annual_ASD"] = ASD
+        st.session_state["annual_MC_target"] = MC_target
+        st.session_state["annual_turn_patterns"] = turn_patterns
+        st.session_state["annual_planned_degraders"] = planned_degraders
+        st.session_state["annual_depot_upnr_tails"] = depot_upnr_tails
+        st.session_state["annual_deployment_tails"] = deployment_tails
+        st.session_state["annual_tdy_tails"] = tdy_tails
+        st.session_state["annual_tdy_hours_per_tail"] = tdy_hours_per_tail
+        st.session_state["annual_om_days"] = om_days
+        st.session_state["annual_enable_bf2"] = enable_bf2
+
+    # Rehydrate saved results on rerun so selectors do not wipe the analysis
+    if st.session_state.get("annual_sim_ran", False):
+        all_trials = st.session_state["annual_all_trials"]
+        summary = st.session_state["annual_summary"]
+        bf2_daily_trace = st.session_state.get("annual_bf2_daily_trace", {})
+        sim_params = st.session_state["annual_sim_params"]
+        asd_dict = st.session_state["annual_asd_dict"]
+        FY_goal = st.session_state["annual_FY_goal"]
+        ASD = st.session_state["annual_ASD"]
+        MC_target = st.session_state["annual_MC_target"]
+        turn_patterns = st.session_state["annual_turn_patterns"]
+        planned_degraders = st.session_state["annual_planned_degraders"]
+        depot_upnr_tails = st.session_state["annual_depot_upnr_tails"]
+        deployment_tails = st.session_state["annual_deployment_tails"]
+        tdy_tails = st.session_state["annual_tdy_tails"]
+        tdy_hours_per_tail = st.session_state["annual_tdy_hours_per_tail"]
+        om_days = st.session_state["annual_om_days"]
+        enable_bf2 = st.session_state.get("annual_enable_bf2", False)
 
         # --- CORRECTED METRIC CAPTURE ---
 
@@ -1525,8 +1642,23 @@ elif sim_choice == "Annual Historical Simulation":
             results_df["month"] = months_seq[:len(results_df)]
         results_df["month_name"] = [calendar.month_abbr[int(m)] for m in results_df["month"]]
 
-                # --- NEW: BF2 O&M / Fly-Day Supportability Summary ---
+        # --- NEW: BF2 O&M / Fly-Day Supportability Summary ---
         if "bf2_effective_om_days_mean" in results_df.columns:
+
+            with st.expander("ℹ️ How to read O&M Day Supportability", expanded=False):
+                st.markdown("""
+                - **Calendar Fly Days**: Flyable days produced by the calendar logic after removing holidays and local no-fly dates.
+                - **Requested O&M Days**: The number of flying days the user planned for the month.
+                - **Effective O&M Days**: The smaller of requested O&M days and available calendar fly days.
+                - **Utilized Fly Days**: Days where the model actually placed flying attempts.
+                - **Fully Supported Days**: Days where the attempted plan was fully executed without daily shortfall.
+
+                **How to interpret:**
+                - If **Requested O&M Days > Effective O&M Days**, the month is **calendar-limited**.
+                - If **Effective O&M Days > Fully Supported Days**, the month is **supportability-limited** by break/fix, attrition, spare limits, or availability.
+                - If **Fully Supported Days** is close to **Effective O&M Days**, the plan is broadly supportable.
+                """)
+
             fy_calendar_fly_days = float(results_df.get("bf2_calendar_fly_days_mean", pd.Series([0]*len(results_df))).sum())
             fy_requested_om_days = float(results_df.get("bf2_requested_om_days_mean", pd.Series([0]*len(results_df))).sum())
             fy_effective_om_days = float(results_df.get("bf2_effective_om_days_mean", pd.Series([0]*len(results_df))).sum())
@@ -2090,6 +2222,68 @@ elif sim_choice == "Annual Historical Simulation":
                 st.metric("Peak Unsch Down (mo)", f"{results_df['bf2_peak_unsched_down_mean'].max():.1f}")
         else:
             st.info("BF2 KPI columns not found. Ensure ENABLE_BF2=True and summarize emits *_mean.")
+        
+        if enable_bf2 and bf2_daily_trace:
+            st.subheader("📆 Break/Fix v2 — Daily Trace (Trial 1)")
+
+            trace_month_options = [m for m in months if m in bf2_daily_trace]
+
+            if trace_month_options:
+                selected_trace_month = st.selectbox(
+                    "Select month to inspect",
+                    options=trace_month_options,
+                    format_func=lambda x: calendar.month_abbr[int(x)],
+                    key="bf2_daily_trace_month"
+                )
+
+                df_trace = bf2_daily_trace.get(selected_trace_month, pd.DataFrame()).copy()
+
+                if not df_trace.empty:
+                    trace_cols = [
+                        "calendar_date",
+                        "day_name",
+                        "is_fly_day",
+                        "wip_start",
+                        "returns_out",
+                        "unsched_down_used",
+                        "avail",
+                        "commit_today",
+                        "spares_reserved_today",
+                        "flyers_today",
+                        "planned_attempt_today",
+                        "attempted_today",
+                        "ga_total",
+                        "ga_spared",
+                        "ga_not_spared",
+                        "launches",
+                        "executed_today",
+                        "breaks_in",
+                        "gate_1d",
+                        "gate_2d",
+                        "gate_3d",
+                        "gate_long",
+                        "wip_end",
+                        "shortfall_flag",
+                        "ledger_ok",
+                    ]
+
+                    trace_cols = [c for c in trace_cols if c in df_trace.columns]
+
+                    st.caption(
+                        "This trace shows the day-by-day BF2 flow for Trial 1 only. "
+                        "Use it to validate how breaks entered the pipeline, moved through fix gates, "
+                        "and affected daily supportability."
+                    )
+
+                    st.dataframe(
+                        df_trace[trace_cols],
+                        use_container_width=True,
+                        hide_index=True
+                    )
+                else:
+                    st.info("No daily BF2 trace found for the selected month.")
+            else:
+                st.info("No BF2 trace months available.")
 
 # --- 9) Downloadable Table ---
         st.subheader("📋 Detailed Results Table")

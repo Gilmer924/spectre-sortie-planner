@@ -80,6 +80,9 @@ class HistoricalAnnualSimulation(SimulationBase):
 
         trial_results = []
 
+        self.bf2_daily_trace = {}
+        self.bf2_daily_trace_trial = 0
+
         # Suppress numpy division warnings globally for the duration of the loop
         with np.errstate(divide='ignore', invalid='ignore'):
             for t in range(trials):
@@ -245,14 +248,16 @@ class HistoricalAnnualSimulation(SimulationBase):
                         # normalize fix probabilities for BF2 gates (must sum to 1 when breaks occur)
                         fix_total = float(f8 + f12 + f24)
                         if fix_total > 1e-9:
-                            fix_p1, fix_p2, fix_p3 = float(f8 / fix_total), float(f12 / fix_total), float(f24 / fix_total)
+                            fix_p1 = float(f8 / fix_total)
+                            fix_p2 = float(f12 / fix_total)
+                            fix_p3 = float(f24 / fix_total)
                         else:
                             fix_p1, fix_p2, fix_p3 = 1.0, 0.0, 0.0
                     
                         # commit_rate source: you already have commit_rates by month in this sim
                         commit_rate_bf2 = float(np.clip(self.safe_access(commit_rates, m, default=0.65), 0, 1))
 
-                        # --- NEW: month-specific holiday / no-fly date hooks ---
+                        # month-specific holiday / no-fly date hooks
                         holidays_by_month = self.params.get("federal_holidays_by_month", {})
                         unit_no_fly_by_month = self.params.get("unit_no_fly_dates_by_month", {})
 
@@ -261,27 +266,54 @@ class HistoricalAnnualSimulation(SimulationBase):
 
                         month_holidays = set(month_holidays) if month_holidays else set()
                         month_no_fly = set(month_no_fly) if month_no_fly else set()
-                    
-                        ledger, _, _ = bf2.run_month(
-                            rng=rng,
-                            month_key=month_key_bf2,
-                            days=int(cal_days),
-                            paa=int(round(paa_home)),                 # BF2 runs vs home possessed pool
-                            commit_rate=commit_rate_bf2,
-                            scheduled_overhead_tails=sched_oh_tails,
-                            om_days=int(round(days)),                 # requested OM days from annual sim
-                            attempted_sorties_month=attempted_sorties_month,
-                            attrition_rate=attrition_rate,
-                            break_rate_per_executed=float(break_rate),
-                            ga_rate_per_attempt=0.0,                  # TODO wire later
-                            p_ga_spared=1.0,                          # TODO wire later
-                            fix_p1=fix_p1, fix_p2=fix_p2, fix_p3=fix_p3,
-                            r1=0, r2=0, r3=0, rL=0,
-                            holidays=month_holidays,
-                            family_days=month_no_fly,
-                            add_one_weekend=True,
-                            print_days=False,
-                        )
+
+                        # Capture daily trace for Trial 1 only (t == 0)
+                        capture_daily_trace = (t == 0)
+
+                        if capture_daily_trace:
+                            ledger, _, _, daily_rows = bf2.run_month(
+                                rng=rng,
+                                month_key=month_key_bf2,
+                                days=int(cal_days),
+                                paa=int(round(paa_home)),                 # BF2 runs vs home possessed pool
+                                commit_rate=commit_rate_bf2,
+                                scheduled_overhead_tails=sched_oh_tails,
+                                om_days=int(round(days)),                 # requested OM days from annual sim
+                                attempted_sorties_month=attempted_sorties_month,
+                                attrition_rate=attrition_rate,
+                                break_rate_per_executed=float(break_rate),
+                                ga_rate_per_attempt=0.0,                  # TODO wire later
+                                p_ga_spared=1.0,                          # TODO wire later
+                                fix_p1=fix_p1, fix_p2=fix_p2, fix_p3=fix_p3,
+                                r1=0, r2=0, r3=0, rL=0,
+                                holidays=month_holidays,
+                                family_days=month_no_fly,
+                                add_one_weekend=True,
+                                collect_daily=True,
+                                print_days=False,
+                            )
+                            self.bf2_daily_trace[m_int] = pd.DataFrame(daily_rows)
+                        else:
+                            ledger, _, _ = bf2.run_month(
+                                rng=rng,
+                                month_key=month_key_bf2,
+                                days=int(cal_days),
+                                paa=int(round(paa_home)),                 # BF2 runs vs home possessed pool
+                                commit_rate=commit_rate_bf2,
+                                scheduled_overhead_tails=sched_oh_tails,
+                                om_days=int(round(days)),                 # requested OM days from annual sim
+                                attempted_sorties_month=attempted_sorties_month,
+                                attrition_rate=attrition_rate,
+                                break_rate_per_executed=float(break_rate),
+                                ga_rate_per_attempt=0.0,                  # TODO wire later
+                                p_ga_spared=1.0,                          # TODO wire later
+                                fix_p1=fix_p1, fix_p2=fix_p2, fix_p3=fix_p3,
+                                r1=0, r2=0, r3=0, rL=0,
+                                holidays=month_holidays,
+                                family_days=month_no_fly,
+                                add_one_weekend=True,
+                                print_days=False,
+                            )
                     
                         # Store BF2 outputs (monthly)
                         bf2_out = {
@@ -299,7 +331,7 @@ class HistoricalAnnualSimulation(SimulationBase):
                             "bf2_ga_not_spared": float(ledger.get("ga_not_spared", 0.0)),
                             "bf2_hangar_load_pct": (float(ledger.get("peak_unsched_down", 0.0)) / max(1.0, float(paa_home))) * 100.0,
 
-                            # --- NEW: O&M / fly-day indicators ---
+                            # O&M / fly-day indicators
                             "bf2_calendar_fly_days": float(ledger.get("calendar_fly_days", 0.0)),
                             "bf2_requested_om_days": float(ledger.get("requested_om_days", 0.0)),
                             "bf2_effective_om_days": float(ledger.get("effective_om_days", 0.0)),
