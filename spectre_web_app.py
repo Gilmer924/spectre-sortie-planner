@@ -2821,77 +2821,18 @@ elif sim_choice == "SPECTRE Flight Manual":
     """)
 
     st.subheader("🧭 How SPECTRE Thinks")
+    st.markdown("""
+    SPECTRE combines four major planning realities:
 
-    fig_flow = go.Figure()
+    - **Fleet structure** — what aircraft are assigned, possessed, deployed, or unavailable
+    - **Maintenance reality** — what breaks, how long it takes to recover, and how attrition affects execution
+    - **Personnel capacity** — how much labor is available to support the plan
+    - **Demand signal** — what the unit is being asked to produce in sorties, hours, or aircraft required
 
-    def add_box(x, y, text, fill):
-        fig_flow.add_annotation(
-            x=x,
-            y=y,
-            text=text,
-            showarrow=False,
-            align="center",
-            bordercolor="black",
-            borderwidth=1.5,
-            borderpad=6,
-            bgcolor=fill,
-            font=dict(size=13, color="black"),
-            width=190,
-            height=72,
-        )
+    Each simulation mode emphasizes a different part of that relationship, but all of them are aimed at the same question:
 
-    # Input layer
-    add_box(0.12, 0.82, "Fleet Structure<br>TAI / PAI / Depot / UPNR / NMC", "#dbeafe")
-    add_box(0.12, 0.57, "Maintenance Reality<br>Break / Fix / Attrition / MMH/FHR", "#fde68a")
-    add_box(0.12, 0.32, "Personnel Capacity<br>Auth / Asgn / Wrench-Turners / UTE", "#dcfce7")
-    add_box(0.12, 0.07, "Crew / Demand Signal<br>SPCM / TF / OM Days / Requirements", "#f3e8ff")
-
-    # Engine layer
-    add_box(0.50, 0.82, "Annual Models", "#e5e7eb")
-    add_box(0.50, 0.57, "Weekly Simulation", "#e5e7eb")
-    add_box(0.50, 0.32, "Personnel Simulation", "#e5e7eb")
-    add_box(0.50, 0.07, "RIM / North Star", "#e5e7eb")
-
-    # Output layer
-    add_box(0.88, 0.68, "Capacity<br>What can be supported?", "#d1fae5")
-    add_box(0.88, 0.40, "Risk & Bottlenecks<br>What is limiting execution?", "#fee2e2")
-    add_box(0.88, 0.12, "Requirement Reality<br>What must exist to meet demand?", "#e0e7ff")
-
-    # Arrows
-    arrow_specs = [
-        (0.22, 0.82, 0.42, 0.82),
-        (0.22, 0.57, 0.42, 0.57),
-        (0.22, 0.32, 0.42, 0.32),
-        (0.22, 0.07, 0.42, 0.07),
-
-        (0.58, 0.82, 0.80, 0.68),
-        (0.58, 0.57, 0.80, 0.40),
-        (0.58, 0.32, 0.80, 0.40),
-        (0.58, 0.07, 0.80, 0.12),
-    ]
-
-    for x0, y0, x1, y1 in arrow_specs:
-        fig_flow.add_annotation(
-            x=x1, y=y1, ax=x0, ay=y0,
-            xref="x", yref="y", axref="x", ayref="y",
-            showarrow=True,
-            arrowhead=2,
-            arrowsize=1,
-            arrowwidth=1.8,
-            arrowcolor="black"
-        )
-
-    fig_flow.update_xaxes(visible=False, range=[0, 1])
-    fig_flow.update_yaxes(visible=False, range=[-0.02, 0.94])
-
-    fig_flow.update_layout(
-        height=520,
-        margin=dict(l=20, r=20, t=20, b=20),
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-    )
-
-    st.plotly_chart(fig_flow, use_container_width=True, key="spectre_flight_manual_workflow")
+    **What is realistically supportable, what is driving risk, and what should the unit ask for?**
+    """)
     
     with st.expander("1) Mission and Vision", expanded=True):
         st.markdown("""
@@ -2921,9 +2862,15 @@ elif sim_choice == "SPECTRE Flight Manual":
         - Outputs availability distributions, schedule risk, and confidence bands
 
         ### **Historical Annual / Annual Capacity Views**
-        Models fleet behavior over time.
-        - Helps characterize aircraft capacity across a longer planning horizon
-        - Supports expected outcomes, trends, and degradation effects across the year
+        Models fleet behavior across the fiscal year using historical rates, planning inputs, and break/fix dynamics.
+        - Uses imported historical monthly data to build expected MC, execution, break, abort, and fix behavior
+        - Applies planning inputs such as O&M days, turn patterns, scheduled maintenance, depot/UPNR, deployments, TDY, and no-fly days
+        - Can apply **Break/Fix v2 (BF2)** side-by-side to model the daily fly-break-fix-fly cycle
+        - Helps answer:
+        - **What is this unit likely capable of by month?**
+        - **What flying hour or sortie goal is realistic?**
+        - **Which months are calendar-limited, maintenance-limited, or healthy?**
+        - Outputs monthly capacity, annual probability of success, O&M day supportability, maintenance flow, and confidence-based annual projections
 
         ### **Personnel Simulation**
         Models maintenance labor capacity.
@@ -2941,28 +2888,25 @@ elif sim_choice == "SPECTRE Flight Manual":
 
     with st.expander("3) 90-second workflow", expanded=False):
         st.markdown("""
-        ### **Step A — Define the problem**
-        Decide whether the question is primarily about:
-        - **execution risk** (Weekly),
-        - **fleet capacity over time** (Annual),
-        - **manpower supportability** (Personnel),
-        - or **aircraft required to meet demand** (RIM / North Star)
+        ### **Step 1 — Pick the question**
+        Start with the planning question you are trying to answer:
+        - **Can we execute this schedule?** → Weekly Simulation
+        - **What is this unit capable of across the FY?** → Historical Annual
+        - **Do we have enough labor to support the requirement?** → Personnel Simulation
+        - **How many aircraft are required to meet demand?** → RIM / North Star
 
-        ### **Step B — Build the inputs**
-        Depending on the module, define:
-        - fleet structure
-        - degradation / break-fix assumptions
-        - monthly goals
-        - manpower / workcenter strength
-        - crew demand / FHP requirements
-        - attrition and turn assumptions
+        ### **Step 2 — Build the planning picture**
+        Enter the structure and assumptions that shape supportability:
+        - aircraft inventory and planned removals
+        - O&M days, no-fly days, and turn patterns
+        - break/fix, attrition, and execution assumptions
+        - manpower or crew demand inputs, depending on mode
 
-        ### **Step C — Run and interpret**
-        Read:
-        - what the model says is **possible**
-        - what is **driving the limit**
-        - how much **margin or risk** exists
-        - and what variables must move to change the outcome
+        ### **Step 3 — Read the outputs in order**
+        Focus on three things:
+        - **What is supportable**
+        - **What is limiting the plan**
+        - **What should change** to improve capacity or reduce risk
         """)
 
     with st.expander("4) Key definitions", expanded=False):
@@ -2982,42 +2926,20 @@ elif sim_choice == "SPECTRE Flight Manual":
         - **Wrench Turners**: Effective maintainers available for production after absences and out-of-hide losses.
         """)
 
-    with st.expander("5) MC vs AA (How SPECTRE Uses Them)", expanded=False):
-        st.markdown("""
-        ### **Definitions**
-        - **MC Rate** = **MC Hours / Possessed Hours**  
-          *What I did with the equipment I physically possessed.*  
-          This reflects **maintenance performance** on aircraft that were actually present.
-
-        - **AA Rate** = **MC Hours / TAI Hours**  
-          *What I did with the equipment assigned to me.*  
-          This reflects **structural availability** and is sensitive to Depot/UPNR, deployments, and off-station effects.
-
-        ### **Annual First-Look Modeling Rule**
-        SPECTRE separates **Structure** from **Performance**:
-
-        **1) Structure removes tails at home**
-        - TAI_home = TAI − Degraders − Depot/UPNR − Deployments − TDY − Scheduled Mx − Unscheduled Mx reserve
-
-        **2) Performance applies to what remains**
-        - Flyable_home ≈ TAI_home × MC_rate
-
-        ### **Why AA is still shown**
-        AA remains useful for context and validation:
-        - If modeled availability is far below historical AA, structure may be over-binned
-        - If MC is healthy but AA is poor, the main problem is likely **possession / structure**, not maintenance execution
-        """)
-
     with st.expander("6) Interpreting the output", expanded=False):
         st.markdown("""
-        - **Executed requirement**: What must actually occur to satisfy the mission or crew demand
-        - **Scheduled requirement**: What must be scheduled to achieve the executed requirement after attrition
-        - **Capacity**: What the fleet or manpower can realistically support
-        - **Margin**: The distance between required and achievable output
-        - **Risk**: The probability that the plan fails due to break/fix, attrition, or insufficient capacity
-        - **Limiting factor**: The variable or shop most responsible for the constraint
+        - **Capacity**: What the fleet, maintenance system, or manpower base can realistically support under the assumptions entered.
+        - **Requirement**: What the unit is trying to produce in sorties, flying hours, manpower support, or aircraft required.
+        - **Probability of success**: The confidence that the modeled plan can achieve the goal across the simulated trials.
+        - **Shortfall**: The gap between what was required and what the model was able to support.
+        - **Limiting factor**: The part of the system most responsible for constraining output — structure, maintenance flow, calendar, manpower, or demand.
+        - **Supportable plan**: A plan where the modeled capacity stays close to or above the requirement with acceptable risk.
+        - **Calendar-limited**: A plan constrained by available fly days, holidays, or no-fly periods rather than aircraft health alone.
+        - **Maintenance-limited**: A plan constrained by break/fix behavior, hangar load, recovery timelines, or insufficient flyable aircraft.
+        - **Structure-limited**: A plan constrained because too many aircraft are removed from the home pool through depot, deployment, TDY, or other non-possessed bins.
         """)
-
+        st.caption("In general, SPECTRE is most useful when it helps explain not only what the answer is, but why the plan succeeds or fails.")
+    
     with st.expander("7) Personnel Simulation — how to use it", expanded=False):
         st.markdown("""
         The Personnel Simulation estimates how much sortie support your maintainers can provide.
@@ -3437,4 +3359,3 @@ elif sim_choice == "SPECTRE Flight Manual":
     Most issues resolve once inputs are verified.
     """)
 
-    st.info("Tip: Use Weekly to understand execution risk; use RIM/North Star to explain why structure, performance, or demand may not align.")
